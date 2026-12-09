@@ -1,6 +1,13 @@
-# Xunji Health MCP v0.4.0
+# Xunji Health MCP v0.5.0
 
-A small, read-only MCP server for retrieving training data from the Xunji Open API.
+A small, read-only MCP server for retrieving training and body data from the Xunji Open API.
+
+## What changed in v0.5.0
+
+- Adds `xunji_query_body` on a separate authenticated `/body-mcp` endpoint using the official `/open/body/query_gzip` endpoint. The existing `/mcp` tool set stays the same.
+- Supports date range, metric type filters, pagination, and latest/record flags; omitting `types` requests all available metrics.
+- Preserves upstream dates, units, labels, latest values, and future response fields in `res`.
+- Uses separate `XUNJI_BODY_API_KEY` and `MCP_BODY_ACCESS_TOKEN` environment variables; never put either in this public repository.
 
 ## What changed in v0.4.0
 
@@ -21,6 +28,7 @@ A small, read-only MCP server for retrieving training data from the Xunji Open A
 - `xunji_get_training`: read one date of training records.
 - `xunji_get_movement_catalog`: read the complete standard movement catalog.
 - `xunji_query_plan`: list official plans or read one plan over an optional range of up to 92 days.
+- `xunji_query_body`: read body metric records and latest values (weight, body fat, measurements, etc.) through `/body-mcp` with a bearer token. The caller can page through records using `limit` and `offset`.
 
 All tools are annotated as read-only and call only Xunji read endpoints. There is no write-back tool or write endpoint in this project.
 
@@ -33,6 +41,8 @@ Set these in Render, not in source control:
 | Name | Required | Default |
 | --- | --- | --- |
 | `XUNJI_API_KEY` | Yes | none |
+| `XUNJI_BODY_API_KEY` | For body queries | none |
+| `MCP_BODY_ACCESS_TOKEN` | For body queries | none |
 | `PORT` | No | `10000` |
 | `XUNJI_API_BASE` | No | `https://trains.xunjiapp.cn` |
 | `XUNJI_PLAN_API_BASE` | No | `https://api.xunjiapp.cn` |
@@ -58,7 +68,7 @@ POST http://localhost:10000/mcp
 
 ## Render
 
-The included Dockerfile listens on Render's `PORT`. Keep the existing `XUNJI_API_KEY` environment variable and deploy the repository root.
+The included Dockerfile listens on Render's `PORT`. Keep the existing `XUNJI_API_KEY` and add the separately generated body key as `XUNJI_BODY_API_KEY` plus an independently generated bearer secret as `MCP_BODY_ACCESS_TOKEN` in Render's environment settings, then deploy the repository root. Connect the body endpoint with bearer authentication. Without the access token, `/body-mcp` returns 401 and does not expose the body tool.
 
 The ChatGPT MCP URL remains:
 
@@ -66,4 +76,10 @@ The ChatGPT MCP URL remains:
 https://xunji-health-mcp.onrender.com/mcp
 ```
 
-After deployment, `/health` should return version `0.4.0`.
+Body data needs a separate authenticated connection at:
+
+```text
+https://xunji-health-mcp.onrender.com/body-mcp
+```
+
+After deployment, `/health` should return version `0.5.0`.
