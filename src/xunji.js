@@ -14,12 +14,12 @@ export class XunjiError extends Error {
   }
 }
 
-function getConfig(baseEnvName = 'XUNJI_API_BASE', defaultBaseUrl = DEFAULT_BASE_URL, keyEnvName = 'XUNJI_API_KEY') {
-  const apiKey = process.env[keyEnvName]?.trim();
+function getConfig(baseEnvName = 'XUNJI_API_BASE', defaultBaseUrl = DEFAULT_BASE_URL, keyEnvName = 'XUNJI_API_KEY', suppliedKey) {
+  const apiKey = suppliedKey === undefined ? process.env[keyEnvName]?.trim() : suppliedKey?.trim();
   if (!apiKey) {
     throw new XunjiError(
       'XUNJI_NOT_CONFIGURED',
-      `${keyEnvName} is not configured on the server.`,
+      suppliedKey === undefined ? `${keyEnvName} is not configured on the server.` : 'A body API key is required for this query.',
       503
     );
   }
@@ -91,8 +91,8 @@ function upstreamError(response) {
   return new XunjiError(code, message, status);
 }
 
-async function postXunjiJson(endpoint, body, baseEnvName, defaultBaseUrl, keyEnvName = 'XUNJI_API_KEY') {
-  const { apiKey, baseUrl, timeoutMs } = getConfig(baseEnvName, defaultBaseUrl, keyEnvName);
+async function postXunjiJson(endpoint, body, baseEnvName, defaultBaseUrl, keyEnvName = 'XUNJI_API_KEY', suppliedKey) {
+  const { apiKey, baseUrl, timeoutMs } = getConfig(baseEnvName, defaultBaseUrl, keyEnvName, suppliedKey);
   const url = new URL(endpoint, baseUrl);
 
   let response;
@@ -161,6 +161,7 @@ export async function getTraining({ date, include_full_data = false }) {
 }
 
 export async function queryBodyData({
+  api_key,
   start_date,
   end_date,
   types,
@@ -169,6 +170,9 @@ export async function queryBodyData({
   limit = 500,
   offset = 0
 } = {}) {
+  if (typeof api_key !== 'string' || !api_key.trim()) {
+    throw new XunjiError('BODY_KEY_REQUIRED', 'A body API key is required for this query.', 400);
+  }
   if ((start_date && !end_date) || (!start_date && end_date)) {
     throw new XunjiError('INVALID_RANGE', 'start_date and end_date must be provided together.', 400);
   }
@@ -195,7 +199,8 @@ export async function queryBodyData({
     body,
     'XUNJI_PLAN_API_BASE',
     DEFAULT_PLAN_BASE_URL,
-    'XUNJI_BODY_API_KEY'
+    'XUNJI_API_KEY',
+    api_key
   );
   return { ...body, res };
 }
