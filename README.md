@@ -68,7 +68,7 @@ POST http://localhost:10000/mcp
 
 ## Render
 
-The included Dockerfile listens on Render's `PORT`. Keep the existing `XUNJI_API_KEY` and add the separately generated body key as `XUNJI_BODY_API_KEY` plus an independently generated bearer secret as `MCP_BODY_ACCESS_TOKEN` in Render's environment settings, then deploy the repository root. Connect the body endpoint with bearer authentication. Without the access token, `/body-mcp` returns 401 and does not expose the body tool.
+The included Dockerfile listens on Render's `PORT`. Keep the existing `XUNJI_API_KEY` and add the separately generated body key as `XUNJI_BODY_API_KEY` plus an independently generated bearer secret as `MCP_BODY_ACCESS_TOKEN` in Render's environment settings before deployment. Without the access token, `/body-mcp` returns 401 and does not expose the body tool.
 
 The ChatGPT MCP URL remains:
 
@@ -76,10 +76,12 @@ The ChatGPT MCP URL remains:
 https://xunji-health-mcp.onrender.com/mcp
 ```
 
-Body data needs a separate authenticated connection at:
+The body endpoint for direct authenticated MCP clients is:
 
 ```text
 https://xunji-health-mcp.onrender.com/body-mcp
 ```
+
+**ChatGPT integration blocker:** ChatGPT's custom MCP connection does not accept a custom static API key as the user's authentication method. This bearer-token endpoint is for direct MCP clients and local verification only. Before connecting it to ChatGPT, implement supported OAuth 2.1 authentication (including resource and authorization-server discovery), or use a supported private MCP tunnel. Do not publish the body endpoint as an unauthenticated ChatGPT plugin.
 
 After deployment, `/health` should return version `0.5.0`.
