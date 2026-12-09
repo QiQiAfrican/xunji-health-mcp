@@ -22,13 +22,13 @@ function toolError(error) {
   };
 }
 
-export function createXunjiMcpServer({ bodyOnly = false } = {}) {
+export function createXunjiMcpServer() {
   const server = new McpServer(
     { name: 'xunji-health-mcp', version: '0.5.0' },
     { capabilities: { tools: {} } }
   );
 
-  if (!bodyOnly) server.registerTool(
+  server.registerTool(
     'xunji_get_training',
     {
       title: 'Get Xunji training',
@@ -55,7 +55,7 @@ export function createXunjiMcpServer({ bodyOnly = false } = {}) {
     }
   );
 
-  if (!bodyOnly) server.registerTool(
+  server.registerTool(
     'xunji_get_movement_catalog',
     {
       title: 'Get Xunji movement catalog',
@@ -77,7 +77,7 @@ export function createXunjiMcpServer({ bodyOnly = false } = {}) {
     }
   );
 
-  if (!bodyOnly) server.registerTool(
+  server.registerTool(
     'xunji_query_plan',
     {
       title: 'Query Xunji training plan range',
@@ -105,12 +105,13 @@ export function createXunjiMcpServer({ bodyOnly = false } = {}) {
     }
   );
 
-  if (bodyOnly) server.registerTool(
+  server.registerTool(
     'xunji_query_body',
     {
       title: 'Query Xunji body measurements',
-      description: 'Read recorded body metrics such as weight, body fat and measurements. Returns raw records and latest values with upstream dates, units and labels. Omitting types requests every available metric. This tool is read-only.',
+      description: 'Read body metrics with the user-provided Xunji body key. The key is sent only in the upstream Authorization header; it is never returned or logged. Returns raw dates, units and labels. Omitting types requests every metric. Read-only.',
       inputSchema: {
+        api_key: z.string().min(1).describe('Xunji body data key supplied by the user for this read; do not include in logs or outputs'),
         start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Optional first date; supply with end_date'),
         end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Optional last date; supply with start_date'),
         types: z.array(z.string().regex(/^[a-z][a-z0-9_]*$/i)).min(1).optional().describe('Metric identifiers, e.g. weight or bodyfat; omit for all'),
