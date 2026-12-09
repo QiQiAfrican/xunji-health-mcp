@@ -1,20 +1,25 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { getMovementCatalog, getTraining, queryOfficialPlan, XunjiError } from '../src/xunji.js';
+import { getMovementCatalog, getTraining, queryBodyData, queryOfficialPlan, XunjiError } from '../src/xunji.js';
 
 let originalFetch;
 let originalKey;
+let originalBodyKey;
 
 beforeEach(() => {
   originalFetch = globalThis.fetch;
   originalKey = process.env.XUNJI_API_KEY;
+  originalBodyKey = process.env.XUNJI_BODY_API_KEY;
   process.env.XUNJI_API_KEY = 'test-key-not-a-secret';
+  process.env.XUNJI_BODY_API_KEY = 'test-body-key-not-a-secret';
 });
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
   if (originalKey === undefined) delete process.env.XUNJI_API_KEY;
   else process.env.XUNJI_API_KEY = originalKey;
+  if (originalBodyKey === undefined) delete process.env.XUNJI_BODY_API_KEY;
+  else process.env.XUNJI_BODY_API_KEY = originalBodyKey;
 });
 
 test('training accepts documented HTTP 200 response containing res without success', async () => {
@@ -118,4 +123,54 @@ test('official plan get requires plan_ref', async () => {
     queryOfficialPlan({ action: 'get' }),
     (error) => error instanceof XunjiError && error.code === 'PLAN_REF_REQUIRED'
   );
+});
+
+test('body query uses separate key and preserves all raw metric fields', async () => {
+  let request;
+  const upstream = {
+    records: [{ datestr: '2026-12-09', type: 'weight', value: 95, unit: 'kg', label: '体重', future_field: 1 }],
+    latest: { weight: { value: 95, unit: 'kg' } },
+    by_type: { weight: 1 }
+  };
+  globalThis.fetch = async (url, options) => {
+    request = { url: String(url), options };
+    return new Response(JSON.stringify({ res: upstream }), { status: 200 });
+  };
+
+  const result = await queryBodyData({
+    start_date: '2026-08-01', end_date: '2026-12-09', types: ['weight', 'bodyfat'], limit: 100
+  });
+  assert.equal(request.url, 'https://api.xunjiapp.cn/open/body/query_gzip');
+  assert.equal(request.options.headers.authorization, 'Bearer test-body-key-not-a-secret');
+  assert.deepEqual(JSON.parse(request.options.body), {
+    start_date: '2026-08-01', end_date: '2026-12-09', types: ['weight', 'bodyfat'],
+    include_latest: true, include_records: true, limit: 100, offset: 0
+  });
+  assert.deepEqual(result.res, upstream);
+});
+
+test('body query can request all metrics and requires its own key', async () => {
+  let body;
+  globalThis.fetch = async (_url, options) => {
+    body = JSON.parse(options.body);
+    return new Response(JSON.stringify({ res: { records: [] } }), { status: 200 });
+  };
+  await queryBodyData();
+  assert.equal(Object.hasOwn(body, 'types'), false);
+  delete process.env.XUNJI_BODY_API_KEY;
+  await assert.rejects(queryBodyData(), (error) =>
+    error instanceof XunjiError && error.code === 'XUNJI_NOT_CONFIGURED'
+  );
+});
+
+test('body query rejects invalid dates and pagination before network access', async () => {
+  globalThis.fetch = async () => { throw new Error('unexpected network access'); };
+  for (const args of [
+    { start_date: '2026-12-09' },
+    { start_date: '2026-12-10', end_date: '2026-12-09' },
+    { limit: 501 },
+    { offset: -1 }
+  ]) {
+    await assert.rejects(queryBodyData(args), XunjiError);
+  }
 });
