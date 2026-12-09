@@ -4,22 +4,17 @@ import { getMovementCatalog, getTraining, queryBodyData, queryOfficialPlan, Xunj
 
 let originalFetch;
 let originalKey;
-let originalBodyKey;
 
 beforeEach(() => {
   originalFetch = globalThis.fetch;
   originalKey = process.env.XUNJI_API_KEY;
-  originalBodyKey = process.env.XUNJI_BODY_API_KEY;
   process.env.XUNJI_API_KEY = 'test-key-not-a-secret';
-  process.env.XUNJI_BODY_API_KEY = 'test-body-key-not-a-secret';
 });
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
   if (originalKey === undefined) delete process.env.XUNJI_API_KEY;
   else process.env.XUNJI_API_KEY = originalKey;
-  if (originalBodyKey === undefined) delete process.env.XUNJI_BODY_API_KEY;
-  else process.env.XUNJI_BODY_API_KEY = originalBodyKey;
 });
 
 test('training accepts documented HTTP 200 response containing res without success', async () => {
@@ -138,6 +133,7 @@ test('body query uses separate key and preserves all raw metric fields', async (
   };
 
   const result = await queryBodyData({
+    api_key: 'test-body-key-not-a-secret',
     start_date: '2026-08-01', end_date: '2026-12-09', types: ['weight', 'bodyfat'], limit: 100
   });
   assert.equal(request.url, 'https://api.xunjiapp.cn/open/body/query_gzip');
@@ -147,19 +143,19 @@ test('body query uses separate key and preserves all raw metric fields', async (
     include_latest: true, include_records: true, limit: 100, offset: 0
   });
   assert.deepEqual(result.res, upstream);
+  assert.equal(JSON.stringify(result).includes('test-body-key-not-a-secret'), false);
 });
 
-test('body query can request all metrics and requires its own key', async () => {
+test('body query can request all metrics and requires a user key', async () => {
   let body;
   globalThis.fetch = async (_url, options) => {
     body = JSON.parse(options.body);
     return new Response(JSON.stringify({ res: { records: [] } }), { status: 200 });
   };
-  await queryBodyData();
+  await queryBodyData({ api_key: 'test-body-key-not-a-secret' });
   assert.equal(Object.hasOwn(body, 'types'), false);
-  delete process.env.XUNJI_BODY_API_KEY;
   await assert.rejects(queryBodyData(), (error) =>
-    error instanceof XunjiError && error.code === 'XUNJI_NOT_CONFIGURED'
+    error instanceof XunjiError && error.code === 'BODY_KEY_REQUIRED'
   );
 });
 
@@ -171,6 +167,6 @@ test('body query rejects invalid dates and pagination before network access', as
     { limit: 501 },
     { offset: -1 }
   ]) {
-    await assert.rejects(queryBodyData(args), XunjiError);
+    await assert.rejects(queryBodyData({ api_key: 'test-body-key-not-a-secret', ...args }), XunjiError);
   }
 });
