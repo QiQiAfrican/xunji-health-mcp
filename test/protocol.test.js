@@ -40,13 +40,13 @@ after(async () => {
   });
 });
 
-test('health endpoint reports v0.4.0', async () => {
+test('health endpoint reports v0.5.0', async () => {
   const response = await fetch(`${baseUrl}/health`);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     ok: true,
     service: 'xunji-health-mcp',
-    version: '0.4.0'
+    version: '0.5.0'
   });
 });
 
@@ -94,6 +94,34 @@ test('GET and DELETE /mcp are rejected in stateless mode', async () => {
     const response = await fetch(`${baseUrl}/mcp`, { method });
     assert.equal(response.status, 405);
     assert.equal(response.headers.get('allow'), 'POST');
+  }
+});
+
+test('body endpoint denies unauthenticated access and exposes only body tool with correct token', async () => {
+  const previous = process.env.MCP_BODY_ACCESS_TOKEN;
+  process.env.MCP_BODY_ACCESS_TOKEN = 'test-access-token';
+  try {
+    const unauthorized = await fetch(`${baseUrl}/body-mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+    });
+    assert.equal(unauthorized.status, 401);
+    assert.doesNotMatch(await unauthorized.text(), /test-access-token/);
+
+    const client = new Client({ name: 'body-test-client', version: '1.0.0' });
+    const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/body-mcp`), {
+      requestInit: { headers: { authorization: 'Bearer test-access-token' } }
+    });
+    try {
+      await client.connect(transport);
+      assert.deepEqual((await client.listTools()).tools.map((tool) => tool.name), ['xunji_query_body']);
+    } finally {
+      await client.close();
+    }
+  } finally {
+    if (previous === undefined) delete process.env.MCP_BODY_ACCESS_TOKEN;
+    else process.env.MCP_BODY_ACCESS_TOKEN = previous;
   }
 });
 
