@@ -1,5 +1,4 @@
 import { fileURLToPath } from 'node:url';
-import { timingSafeEqual } from 'node:crypto';
 import { createMcpExpressApp } from '@modelcontextprotocol/sdk/server/express.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createXunjiMcpServer } from './mcp.js';
@@ -54,16 +53,6 @@ function jsonRpcError(res, status, code, message) {
   });
 }
 
-function authorizedForBody(req) {
-  const expected = process.env.MCP_BODY_ACCESS_TOKEN?.trim();
-  const provided = req.get('authorization');
-  if (!expected || !provided?.startsWith('Bearer ')) return false;
-  const actual = provided.slice('Bearer '.length);
-  const left = Buffer.from(actual);
-  const right = Buffer.from(expected);
-  return left.length === right.length && timingSafeEqual(left, right);
-}
-
 export function createApp() {
   // Render binds the process to all interfaces. Keep DNS-rebinding protection
   // enabled by explicitly allowing the public service host plus local test hosts.
@@ -76,12 +65,7 @@ export function createApp() {
     res.json({ ok: true, service: 'xunji-health-mcp', version: VERSION });
   });
 
-  const handleMcp = async (req, res) => {
-    const bodyOnly = req.path === '/body-mcp';
-    if (bodyOnly && !authorizedForBody(req)) {
-      jsonRpcError(res, 401, -32001, 'Unauthorized');
-      return;
-    }
+  app.post('/mcp', async (req, res) => {
     const startedAt = performance.now();
     const rpc = rpcMetadata(req.body);
     let server;
@@ -123,7 +107,7 @@ export function createApp() {
     try {
       // Stateless mode requires a fresh server and transport for every POST.
       // Reusing either instance can mix client state and request IDs.
-      server = createXunjiMcpServer({ bodyOnly });
+      server = createXunjiMcpServer();
       transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true
@@ -135,10 +119,7 @@ export function createApp() {
       jsonRpcError(res, 500, -32603, 'Internal server error');
       await cleanup();
     }
-  };
-
-  app.post('/mcp', handleMcp);
-  app.post('/body-mcp', handleMcp);
+  });
 
   const rejectUnsupportedMcpMethod = (req, res) => {
     console.info(JSON.stringify({
@@ -156,8 +137,6 @@ export function createApp() {
 
   app.get('/mcp', rejectUnsupportedMcpMethod);
   app.delete('/mcp', rejectUnsupportedMcpMethod);
-  app.get('/body-mcp', rejectUnsupportedMcpMethod);
-  app.delete('/body-mcp', rejectUnsupportedMcpMethod);
 
   // Express JSON-parser failures occur before the MCP route. Report only
   // non-sensitive metadata; never include the parser message or body.
