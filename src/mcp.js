@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
-import { getMovementCatalog, getTraining, queryOfficialPlan, XunjiError } from './xunji.js';
+import { getMovementCatalog, getTraining, queryBodyData, queryOfficialPlan, XunjiError } from './xunji.js';
 
 function toolResult(value) {
   return {
@@ -22,13 +22,13 @@ function toolError(error) {
   };
 }
 
-export function createXunjiMcpServer() {
+export function createXunjiMcpServer({ bodyOnly = false } = {}) {
   const server = new McpServer(
-    { name: 'xunji-health-mcp', version: '0.4.0' },
+    { name: 'xunji-health-mcp', version: '0.5.0' },
     { capabilities: { tools: {} } }
   );
 
-  server.registerTool(
+  if (!bodyOnly) server.registerTool(
     'xunji_get_training',
     {
       title: 'Get Xunji training',
@@ -55,7 +55,7 @@ export function createXunjiMcpServer() {
     }
   );
 
-  server.registerTool(
+  if (!bodyOnly) server.registerTool(
     'xunji_get_movement_catalog',
     {
       title: 'Get Xunji movement catalog',
@@ -77,7 +77,7 @@ export function createXunjiMcpServer() {
     }
   );
 
-  server.registerTool(
+  if (!bodyOnly) server.registerTool(
     'xunji_query_plan',
     {
       title: 'Query Xunji training plan range',
@@ -99,6 +99,36 @@ export function createXunjiMcpServer() {
     async (args) => {
       try {
         return toolResult(await queryOfficialPlan(args));
+      } catch (error) {
+        return toolError(error);
+      }
+    }
+  );
+
+  if (bodyOnly) server.registerTool(
+    'xunji_query_body',
+    {
+      title: 'Query Xunji body measurements',
+      description: 'Read recorded body metrics such as weight, body fat and measurements. Returns raw records and latest values with upstream dates, units and labels. Omitting types requests every available metric. This tool is read-only.',
+      inputSchema: {
+        start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Optional first date; supply with end_date'),
+        end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Optional last date; supply with start_date'),
+        types: z.array(z.string().regex(/^[a-z][a-z0-9_]*$/i)).min(1).optional().describe('Metric identifiers, e.g. weight or bodyfat; omit for all'),
+        include_latest: z.boolean().optional().default(true),
+        include_records: z.boolean().optional().default(true),
+        limit: z.number().int().min(1).max(500).optional().default(500),
+        offset: z.number().int().min(0).optional().default(0)
+      },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true
+      }
+    },
+    async (args) => {
+      try {
+        return toolResult(await queryBodyData(args));
       } catch (error) {
         return toolError(error);
       }
