@@ -14,12 +14,12 @@ export class XunjiError extends Error {
   }
 }
 
-function getConfig(baseEnvName = 'XUNJI_API_BASE', defaultBaseUrl = DEFAULT_BASE_URL) {
-  const apiKey = process.env.XUNJI_API_KEY?.trim();
+function getConfig(baseEnvName = 'XUNJI_API_BASE', defaultBaseUrl = DEFAULT_BASE_URL, keyEnvName = 'XUNJI_API_KEY') {
+  const apiKey = process.env[keyEnvName]?.trim();
   if (!apiKey) {
     throw new XunjiError(
       'XUNJI_NOT_CONFIGURED',
-      'XUNJI_API_KEY is not configured on the server.',
+      `${keyEnvName} is not configured on the server.`,
       503
     );
   }
@@ -91,8 +91,8 @@ function upstreamError(response) {
   return new XunjiError(code, message, status);
 }
 
-async function postXunjiJson(endpoint, body, baseEnvName, defaultBaseUrl) {
-  const { apiKey, baseUrl, timeoutMs } = getConfig(baseEnvName, defaultBaseUrl);
+async function postXunjiJson(endpoint, body, baseEnvName, defaultBaseUrl, keyEnvName = 'XUNJI_API_KEY') {
+  const { apiKey, baseUrl, timeoutMs } = getConfig(baseEnvName, defaultBaseUrl, keyEnvName);
   const url = new URL(endpoint, baseUrl);
 
   let response;
@@ -158,6 +158,46 @@ export async function getTraining({ date, include_full_data = false }) {
     throw new XunjiError('INVALID_DATE', 'date must use YYYY-MM-DD.', 400);
   }
   return postTrainingRequest(date, include_full_data);
+}
+
+export async function queryBodyData({
+  start_date,
+  end_date,
+  types,
+  include_latest = true,
+  include_records = true,
+  limit = 500,
+  offset = 0
+} = {}) {
+  if ((start_date && !end_date) || (!start_date && end_date)) {
+    throw new XunjiError('INVALID_RANGE', 'start_date and end_date must be provided together.', 400);
+  }
+  if (start_date && end_date) enumerateDates(start_date, end_date, 3660);
+  if (types !== undefined && (!Array.isArray(types) || !types.length
+    || types.some((type) => typeof type !== 'string' || !/^[a-z][a-z0-9_]*$/i.test(type)))) {
+    throw new XunjiError('INVALID_TYPES', 'types must be nonempty body metric identifiers.', 400);
+  }
+  if (!Number.isInteger(limit) || limit < 1 || limit > 500
+    || !Number.isInteger(offset) || offset < 0) {
+    throw new XunjiError('INVALID_PAGINATION', 'limit must be 1–500 and offset must be nonnegative.', 400);
+  }
+
+  const body = {
+    ...(start_date ? { start_date, end_date } : {}),
+    ...(types ? { types } : {}),
+    include_latest,
+    include_records,
+    limit,
+    offset
+  };
+  const res = await postXunjiJson(
+    '/open/body/query_gzip',
+    body,
+    'XUNJI_PLAN_API_BASE',
+    DEFAULT_PLAN_BASE_URL,
+    'XUNJI_BODY_API_KEY'
+  );
+  return { ...body, res };
 }
 
 function derivedCatalogId(movement) {
